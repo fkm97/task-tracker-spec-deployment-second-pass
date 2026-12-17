@@ -13,10 +13,12 @@ export default function TaskForm({ open, onClose, onSubmit }) {
     setForm(prev => ({ ...prev, [e.target.name]: e.target.value }))
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!form.title.trim()) return
-    onSubmit(form)
-    setForm(DEFAULT)
+    const ok = await onSubmit(form)
+    if (ok) {
+      setForm(DEFAULT)
+    }
   }
 
   return (

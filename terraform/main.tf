@@ -117,18 +117,19 @@ resource "aws_s3_bucket_policy" "frontend" {
 # ─────────────────────────────────────────────
 # Lambda — Backend API
 # ─────────────────────────────────────────────
-# Run build.py before terraform apply to generate backend/lambda.zip
+# Run build-lambda-pkg.py before terraform apply to generate backend/lambda.zip
 #
 # Uses the shared Lambda execution role your instructor pre-created for the
 # cohort (no student-managed IAM). Pass its ARN with -var=lambda_role_arn=...
 
 resource "aws_lambda_function" "api" {
-  function_name = "student-${var.student_name}-${var.project_name}-api"
-  role          = var.lambda_role_arn
-  runtime       = "python3.12"
-  handler       = "lambda_function.lambda_handler"
-  filename      = "${path.module}/../backend/lambda.zip"
-  timeout       = 15
+  function_name    = "student-${var.student_name}-${var.project_name}-api"
+  role             = var.lambda_role_arn
+  runtime          = "python3.12"
+  handler          = "lambda_function.lambda_handler"
+  filename         = "${path.module}/../backend/lambda.zip"
+  source_code_hash = filebase64sha256("${path.module}/../backend/lambda.zip")
+  timeout          = 15
 
   environment {
     variables = {
