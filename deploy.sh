@@ -17,13 +17,14 @@ API_URL=$(terraform -chdir="$TF_DIR" output -raw api_url)
 
 deploy_backend() {
   echo "==> Building Lambda package..."
-  BACKEND_DIR="$(dirname "$0")/backend"
+  BACKEND_DIR="$(cd "$(dirname "$0")/backend" && pwd)"
   BUILD_DIR="/tmp/task-tracker-lambda"
 
   rm -rf "$BUILD_DIR" && mkdir "$BUILD_DIR"
   pip3 install -r "$BACKEND_DIR/requirements.txt" -t "$BUILD_DIR" -q
   cp "$BACKEND_DIR/lambda_function.py" "$BUILD_DIR/"
-  zip -r "$BACKEND_DIR/lambda.zip" "$BUILD_DIR" -x "*.pyc" -x "*/__pycache__/*" -q
+  rm -f "$BACKEND_DIR/lambda.zip"
+  (cd "$BUILD_DIR" && zip -r "$BACKEND_DIR/lambda.zip" . -x "*.pyc" -x "*/__pycache__/*" -q)
 
   echo "==> Deploying Lambda..."
   aws lambda update-function-code \
@@ -36,9 +37,12 @@ deploy_backend() {
 
 deploy_frontend() {
   echo "==> Building React app..."
-  FRONTEND_DIR="$(dirname "$0")/frontend"
+  FRONTEND_DIR="$(cd "$(dirname "$0")/frontend" && pwd)"
 
   cd "$FRONTEND_DIR"
+  if [ ! -d "node_modules" ]; then
+    npm ci
+  fi
   VITE_API_URL="$API_URL" npm run build
 
   echo "==> Uploading to S3..."
@@ -64,4 +68,4 @@ case "$MODE" in
 esac
 
 echo ""
-echo "Done! App URL: https://$(terraform -chdir="$TF_DIR" output -raw cloudfront_url 2>/dev/null || echo 'check terraform outputs')"
+echo "Done! App URL: $(terraform -chdir="$TF_DIR" output -raw cloudfront_url 2>/dev/null || echo 'check terraform outputs')"

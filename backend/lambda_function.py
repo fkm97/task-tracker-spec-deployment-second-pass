@@ -1,25 +1,22 @@
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 
 import pg8000.native
 
-PG_HOST = os.environ["PG_HOST"]
-PG_PORT = int(os.environ.get("PG_PORT", 5432))
-PG_DATABASE = os.environ.get("PG_DATABASE", "tasktracker")
-PG_USER = os.environ["PG_USER"]
-PG_PASSWORD = os.environ["PG_PASSWORD"]
+VALID_PRIORITIES = {"low", "medium", "high"}
+VALID_STATUSES = {"todo", "in-progress", "done"}
 
 _TABLE_READY = False
 
 
 def get_connection():
     return pg8000.native.Connection(
-        host=PG_HOST,
-        port=PG_PORT,
-        database=PG_DATABASE,
-        user=PG_USER,
-        password=PG_PASSWORD,
+        host=os.environ["PG_HOST"],
+        port=int(os.environ.get("PG_PORT", 5432)),
+        database=os.environ.get("PG_DATABASE", "tasktracker"),
+        user=os.environ["PG_USER"],
+        password=os.environ["PG_PASSWORD"],
         timeout=5,
     )
 
@@ -41,9 +38,26 @@ def ensure_table(conn):
     _TABLE_READY = True
 
 
+def parse_body(event):
+    raw = event.get("body")
+    if not raw:
+        return {}
+    data = json.loads(raw)
+    if not isinstance(data, dict):
+        raise ValueError("Request body must be a JSON object")
+    return data
+
+
+def extract_task_id(path):
+    parts = path.split("/")
+    if len(parts) == 3 and parts[0] == "" and parts[1] == "tasks" and parts[2]:
+        return parts[2]
+    return None
+
+
 def lambda_handler(event, context):
     method = event.get("requestContext", {}).get("http", {}).get("method", "GET")
-    path   = event.get("rawPath", "/")
+    path = event.get("rawPath", "/")
 
     print(f"Request: {method} {path}")
 
@@ -59,6 +73,7 @@ def lambda_handler(event, context):
             "body": "",
         }
 
+    conn = None
     try:
         conn = get_connection()
         ensure_table(conn)
@@ -67,23 +82,31 @@ def lambda_handler(event, context):
             return get_tasks(conn)
 
         if method == "POST" and path == "/tasks":
-            body = json.loads(event.get("body") or "{}")
+            try:
+                body = parse_body(event)
+            except (json.JSONDecodeError, ValueError):
+                return response(400, {"error": "Invalid JSON body"})
             return create_task(conn, body)
 
-        if method == "PUT" and path.startswith("/tasks/"):
-            task_id = path.split("/")[-1]
-            body = json.loads(event.get("body") or "{}")
+        task_id = extract_task_id(path)
+        if method == "PUT" and task_id is not None:
+            try:
+                body = parse_body(event)
+            except (json.JSONDecodeError, ValueError):
+                return response(400, {"error": "Invalid JSON body"})
             return update_task(conn, task_id, body)
 
-        if method == "DELETE" and path.startswith("/tasks/"):
-            task_id = path.split("/")[-1]
+        if method == "DELETE" and task_id is not None:
             return delete_task(conn, task_id)
 
         return response(404, {"error": f"Route not found: {method} {path}"})
 
     except Exception as e:
         print(f"Error: {e}")
-        return response(500, {"error": str(e)})
+        return response(500, {"error": "Internal server error"})
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 def get_tasks(conn):
@@ -95,12 +118,18 @@ def get_tasks(conn):
 
 
 def create_task(conn, body):
-    title = body.get("title", "").strip()
-    if not title:
+    raw_title = body.get("title")
+    if not isinstance(raw_title, str) or not raw_title.strip():
         return response(400, {"error": "title is required"})
+    title = raw_title.strip()
 
     description = body.get("description", "")
+    if not isinstance(description, str):
+        return response(400, {"error": "description must be a string"})
+
     priority = body.get("priority", "medium")
+    if priority not in VALID_PRIORITIES:
+        return response(400, {"error": "priority must be one of: low, medium, high"})
 
     rows = conn.run(
         """
@@ -120,6 +149,20 @@ def update_task(conn, task_id, body):
     updates = {k: v for k, v in body.items() if k in allowed}
     if not updates:
         return response(400, {"error": "No valid fields to update"})
+
+    if "title" in updates:
+        if not isinstance(updates["title"], str) or not updates["title"].strip():
+            return response(400, {"error": "title must be a non-empty string"})
+        updates["title"] = updates["title"].strip()
+
+    if "description" in updates and not isinstance(updates["description"], str):
+        return response(400, {"error": "description must be a string"})
+
+    if "priority" in updates and updates["priority"] not in VALID_PRIORITIES:
+        return response(400, {"error": "priority must be one of: low, medium, high"})
+
+    if "status" in updates and updates["status"] not in VALID_STATUSES:
+        return response(400, {"error": "status must be one of: todo, in-progress, done"})
 
     try:
         task_id_int = int(task_id)

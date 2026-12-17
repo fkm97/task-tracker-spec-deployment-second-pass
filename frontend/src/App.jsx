@@ -18,6 +18,7 @@ export default function App() {
       setLoading(true)
       const data = await getTasks()
       setTasks(data.tasks || [])
+      setError(null)
     } catch (e) {
       setError('Failed to load tasks. Check your API URL.')
     } finally {
@@ -30,23 +31,36 @@ export default function App() {
       const data = await createTask(task)
       if (data.task) {
         setTasks(prev => [...prev, data.task])
+        setError(null)
         setFormOpen(false)
-      } else {
-        setError(`Failed to create task: ${data.error || 'Unknown error'}`)
+        return true
       }
+      setError(`Failed to create task: ${data.error || 'Unknown error'}`)
+      return false
     } catch (e) {
-      setError(`API error: ${e.message}`)
+      setError(`Failed to create task: ${e.message}`)
+      return false
     }
   }
 
   async function handleStatusChange(id, status) {
-    await updateTask(id, { status })
-    setTasks(prev => prev.map(t => t.id === id ? { ...t, status } : t))
+    try {
+      await updateTask(id, { status })
+      setTasks(prev => prev.map(t => t.id === id ? { ...t, status } : t))
+      setError(null)
+    } catch (e) {
+      setError(`Failed to update task: ${e.message}`)
+    }
   }
 
   async function handleDelete(id) {
-    await deleteTask(id)
-    setTasks(prev => prev.filter(t => t.id !== id))
+    try {
+      await deleteTask(id)
+      setTasks(prev => prev.filter(t => t.id !== id))
+      setError(null)
+    } catch (e) {
+      setError(`Failed to delete task: ${e.message}`)
+    }
   }
 
   return (

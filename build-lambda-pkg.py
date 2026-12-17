@@ -1,11 +1,11 @@
 """
-build.py — Run this once before terraform apply.
+build-lambda-pkg.py — Run this once before terraform apply.
 
 Works on Windows, Mac, and Linux.
 Requires Python 3 (no extra tools needed).
 
 Usage:
-    python build.py
+    python build-lambda-pkg.py
 """
 
 import os
